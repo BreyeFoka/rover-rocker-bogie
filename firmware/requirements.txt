@@ -1,0 +1,4 @@
+# On the Pi, install these from apt first (see README): python3-flask python3-picamera2 python3-gpiozero python3-lgpio
+flask>=2.2
+adafruit-circuitpython-pca9685>=3.4
+paho-mqtt>=2.0

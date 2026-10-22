@@ -1,0 +1,15 @@
+[Unit]
+Description=Rover control server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# Change User and paths if your Pi username isn't "pi".
+User=pi
+WorkingDirectory=/home/pi/rover/firmware
+ExecStart=/home/pi/rover-venv/bin/python server.py
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

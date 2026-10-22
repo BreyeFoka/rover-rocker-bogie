@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Rover Control</title>
+<style>
+  :root { --bg:#14161a; --panel:#1e2127; --text:#e6e6e6; --dim:#8a8f98; --accent:#e07a3f; --warn:#e5484d; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px system-ui,sans-serif;
+         display:flex; flex-direction:column; align-items:center; gap:12px; padding:12px 16px; touch-action:none; }
+  h1 { font-size:17px; margin:0; letter-spacing:.04em; }
+  #cam { width:100%; max-width:640px; aspect-ratio:4/3; background:#000; border-radius:10px; object-fit:cover; }
+  .row { display:flex; gap:8px; width:100%; max-width:640px; }
+  button { flex:1; padding:12px; border:0; border-radius:8px; background:var(--panel); color:var(--text); font-size:15px; }
+  button.on { background:var(--accent); color:#111; font-weight:600; }
+  #stop { background:var(--warn); color:#fff; font-weight:700; }
+  #pad { width:240px; height:240px; border-radius:50%; background:var(--panel); position:relative; }
+  #knob { width:80px; height:80px; border-radius:50%; background:var(--accent); position:absolute; left:80px; top:80px; }
+  #status { color:var(--dim); font-size:13px; text-align:center; min-height:2.6em; }
+  #status b { color:var(--text); font-weight:500; }
+  #status .warn { color:var(--warn); }
+</style>
+</head>
+<body>
+<h1>ROVER CONTROL</h1>
+<img id="cam" alt="Mast camera">
+<div class="row">
+  <button id="mDrive" class="on">Drive</button>
+  <button id="mSpin">Spin in place</button>
+</div>
+<div id="pad"><div id="knob"></div></div>
+<div class="row"><button id="stop">STOP</button></div>
+<div id="status">Connecting…</div>
+<script>
+const pad = document.getElementById('pad'), knob = document.getElementById('knob');
+const st = document.getElementById('status'), cam = document.getElementById('cam');
+let mode = 'drive', x = 0, y = 0, active = false;
+const keys = new Set();
+
+cam.src = '/stream.mjpg';
+cam.onerror = () => { cam.alt = 'No camera'; };
+
+function setMode(m) {
+  mode = m;
+  document.getElementById('mDrive').classList.toggle('on', m === 'drive');
+  document.getElementById('mSpin').classList.toggle('on', m === 'spin');
+}
+document.getElementById('mDrive').onclick = () => setMode('drive');
+document.getElementById('mSpin').onclick = () => setMode('spin');
+document.getElementById('stop').onclick = () => { x = y = 0; active = false; place(); post('/api/stop', {}); };
+
+function place() {
+  knob.style.left = (80 + x * 80) + 'px';
+  knob.style.top = (80 - y * 80) + 'px';
+}
+function fromPointer(e) {
+  const r = pad.getBoundingClientRect();
+  let dx = (e.clientX - r.left - r.width / 2) / (r.width / 2 - 40);
+  let dy = -(e.clientY - r.top - r.height / 2) / (r.height / 2 - 40);
+  const m = Math.hypot(dx, dy);
+  if (m > 1) { dx /= m; dy /= m; }
+  x = dx; y = dy; place();
+}
+pad.addEventListener('pointerdown', e => { active = true; pad.setPointerCapture(e.pointerId); fromPointer(e); });
+pad.addEventListener('pointermove', e => { if (active) fromPointer(e); });
+pad.addEventListener('pointerup', () => { active = false; x = y = 0; place(); });
+pad.addEventListener('pointercancel', () => { active = false; x = y = 0; place(); });
+
+// Keyboard: WASD / arrows drive, Q/E spin, space stops.
+addEventListener('keydown', e => {
+  keys.add(e.key.toLowerCase());
+  if (e.key === ' ') document.getElementById('stop').click();
+});
+addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
+function fromKeys() {
+  const k = n => n.some(c => keys.has(c));
+  if (k(['q', 'e'])) { setMode('spin'); return { speed: k(['q']) ? 0.6 : -0.6, turn: 0 }; }
+  const s = (k(['w', 'arrowup']) ? 1 : 0) - (k(['s', 'arrowdown']) ? 1 : 0);
+  const t = (k(['a', 'arrowleft']) ? 1 : 0) - (k(['d', 'arrowright']) ? 1 : 0);
+  if (s || t) { setMode('drive'); return { speed: s * 0.7, turn: t }; }
+  return null;
+}
+
+async function post(url, body) {
+  try {
+    await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  } catch (e) { /* shown by status poll */ }
+}
+
+// Send commands at 10 Hz; the rover stops by itself if they stop arriving.
+setInterval(() => {
+  const kb = fromKeys();
+  let cmd;
+  if (kb) cmd = { mode, ...kb };
+  else if (mode === 'spin') cmd = { mode, speed: -x, turn: 0 };   // stick left = turn left
+  else cmd = { mode, speed: y, turn: -x };
+  post('/api/drive', cmd);
+}, 100);
+
+setInterval(async () => {
+  try {
+    const s = await (await fetch('/api/status')).json();
+    const d = s.distance_m == null ? '–' : (s.distance_m * 100).toFixed(0) + ' cm';
+    st.innerHTML = `Speed <b>${s.speed.toFixed(2)}</b> · Obstacle <b>${d}</b>` +
+      (s.blocked ? ' · <span class="warn">BLOCKED</span>' : '') +
+      (s.simulated ? '<br>Simulated hardware' : '');
+  } catch (e) { st.textContent = 'Rover offline'; }
+}, 500);
+</script>
+</body>
+</html>
