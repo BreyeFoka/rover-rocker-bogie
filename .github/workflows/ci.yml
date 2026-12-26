@@ -26,6 +26,8 @@ jobs:
       - uses: arduino/compile-sketches@v1
         with:
           fqbn: arduino:avr:uno
+          libraries: |
+            - name: Servo
           sketch-paths: |
             - v1-arduino/basicmotorcontrolviamonitor
             - v1-arduino/basicPIDsketchforwheels
