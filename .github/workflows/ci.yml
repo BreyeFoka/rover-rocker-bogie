@@ -1,0 +1,32 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  pi-code:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Syntax check
+        run: python -m py_compile firmware/*.py v1-arduino/*.py
+      - name: Kinematics tests
+        working-directory: firmware
+        run: python -m unittest -v test_kinematics
+
+  arduino-v1:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/compile-sketches@v1
+        with:
+          fqbn: arduino:avr:uno
+          sketch-paths: |
+            - v1-arduino/basicmotorcontrolviamonitor
+            - v1-arduino/basicPIDsketchforwheels
+            - v1-arduino/motorcontroloverflaskserver
